@@ -77,7 +77,7 @@ plugin-my-feature/
 
 ```
 Browser → GET /v1/clusters/{cluster}/plugins/{name}/api/...
-         ↓ (host validates session, adds X-Everest-User JWT)
+         ↓ (host validates session, adds OpenEverest-Delegated-Token)
 Backend → processes request, optionally calls OpenEverest API
          ↓
 Browser ← JSON response
@@ -90,16 +90,29 @@ The backend also serves the frontend bundle at `GET /main.js`, which the OpenEve
 > 1. Serve `GET /main.js` — return the frontend bundle.
 > 2. Serve `GET /healthz` — return 200 OK for liveness/readiness probes.
 > 3. Handle your API routes under `/api/...`.
-> 4. Read the `X-Everest-User` header to get the authenticated user's JWT.
+> 4. Read the `OpenEverest-Delegated-Token` header to get a token for the signed-in user, and call the OpenEverest API with it as a bearer token (see [Calling the OpenEverest API](#calling-the-openeverest-api)).
 
 ## Plugin Spec
 
 This template follows the [Generic Plugins Architecture Design](https://github.com/openeverest/specs/blob/main/specs/003-generic-plugins.md). Key concepts:
 
-- **Plugin CR** — a cluster-scoped Kubernetes resource declaring your plugin's identity, frontend, backend, and permissions.
+- **Plugin CR** — a cluster-scoped `extensions.openeverest.io/v1` resource declaring your plugin's identity, frontend, backend, and what its backend may do through the OpenEverest API (`spec.access`).
 - **Frontend bundle** — an ESM module exporting a `register(api)` function that registers UI extension points.
-- **Backend** — any HTTP service (language-agnostic) proxied by the OpenEverest API server; receives `X-Everest-User` JWT for auth.
+- **Backend** — any HTTP service (language-agnostic) proxied by the OpenEverest API server; receives a delegated user token in the `OpenEverest-Delegated-Token` header.
 - **Extension points** — `route`, `sidebarItem`, `clusterDetailTab`, `clusterAction`, `clusterCard`, `globalDashboardWidget`, `settingsPanel`, etc.
+
+## Calling the OpenEverest API
+
+The backend finds OpenEverest the way the [OpenEverest extension contract](https://github.com/openeverest/openeverest/blob/main/api/contract/ENVIRONMENT.md#extensions-finding-core) says every extension does (`backend/core.go`):
+
+| Variable | Chart value | Holds | When unset |
+|---|---|---|---|
+| `OPENEVEREST_URL` | `openeverest.url` | Base URL of the OpenEverest API server, scheme included | `http://openeverest-server.<namespace>.svc:8080`, OpenEverest's default Service in its namespace |
+| `OPENEVEREST_NAMESPACE` | `openeverest.namespace` | Namespace OpenEverest runs in | The plugin's own namespace (`POD_NAMESPACE`, which the chart sets from the downward API) |
+
+OpenEverest publishes nothing for plugins to discover: whoever installs the plugin says where OpenEverest is. Plugin Hub sets both values when it installs a plugin. Installed by hand into the namespace OpenEverest runs in — `openeverest-system` on fresh installs, `everest-system` on installs migrated from v1 — the plugin needs neither value. Installed anywhere else, set `openeverest.namespace`, and `openeverest.url` too when OpenEverest's Service has another name or port, or serves TLS. When the backend knows no namespace at all, it exits with an error naming both variables. It never reads the variables Kubernetes injects for other Services: the chart turns them off (`enableServiceLinks: false`). The chart accepts other keys under `openeverest:`, which installers may add later.
+
+For every request from a signed-in user, OpenEverest's plugin proxy sends the backend a delegated user token in the `OpenEverest-Delegated-Token` header (`userToken` in `backend/core.go`). Call the OpenEverest API at `OPENEVEREST_URL` with it, as `Authorization: Bearer <token>`, to act for that user. The proxy never forwards the user's own `Authorization` header or cookies. The token can do only what both the user's RBAC policy and the Plugin's `spec.access.delegated.permissions` allow: list there every verb and resource your backend needs (`plugin.delegatedPermissions` in `values.yaml`).
 
 ## Frontend & theming
 
@@ -126,8 +139,10 @@ npm run build        # outputs dist/main.js
 The example backend is written in Go, but you can use any language — it's just an HTTP server.
 
 ```bash
-# Set the Everest API URL (defaults to in-cluster address)
-export EVEREST_API_URL=http://localhost:8080
+# Where OpenEverest is: outside a pod there is no POD_NAMESPACE, so set both,
+# e.g. to a `kubectl port-forward -n openeverest-system svc/openeverest-server 8081:8080`.
+export OPENEVEREST_URL=http://localhost:8081
+export OPENEVEREST_NAMESPACE=openeverest-system
 
 # The backend expects dist/main.js to exist (built above)
 cd backend && go run .
@@ -139,7 +154,7 @@ cd backend && go run .
 npm run dev          # Vite dev server on http://localhost:3001
 ```
 
-Point the Everest dev environment to `http://localhost:3001/main.js` for hot-reload during development.
+Point the OpenEverest dev environment to `http://localhost:3001/main.js` for hot-reload during development.
 
 ## Build Docker Image
 
@@ -159,16 +174,20 @@ You can install this template plugin into any OpenEverest v2+ cluster to see it 
 
 ```bash
 helm install my-plugin oci://ghcr.io/openeverest/charts/my-plugin \
-  --version 0.1.0 \
-  -n everest-system
+  --version 0.2.0 \
+  -n openeverest-system
 ```
+
+Install it into the namespace OpenEverest runs in: `openeverest-system` on fresh installs, `everest-system` on installs migrated from v1. To install it elsewhere, add `--set openeverest.namespace=<namespace OpenEverest runs in>`.
 
 Open the OpenEverest UI — "My Plugin" will appear in the sidebar.
 
 ### Prerequisites
 
-- OpenEverest 2.0.0-alpha.1 or later (the event stream example uses the per-cluster
-  lifecycle events API; earlier previews served `/v1/events` instead)
+- OpenEverest 2.0.0-rc.1 or later (the Plugin is an `extensions.openeverest.io/v1`
+  resource, the backend reads `OpenEverest-Delegated-Token`, and the UI reads the
+  `--openeverest-*` design tokens; earlier previews served `v1alpha1` and the
+  `everest` names)
 - Helm 3
 - `kubectl` configured to access the cluster
 
@@ -179,7 +198,7 @@ After pushing a `vX.Y.Z` tag, the CI builds and publishes the image and Helm cha
 ```bash
 helm install my-plugin oci://ghcr.io/<your-org>/charts/my-plugin \
   --version 0.1.0 \
-  -n everest-system
+  -n openeverest-system   # or everest-system, if OpenEverest was migrated from v1
 ```
 
 ### From source (local development)
@@ -197,7 +216,7 @@ kind load docker-image my-plugin:dev --name everest
 
 # 3. Install via Helm
 helm install my-plugin charts/my-plugin/ \
-  -n everest-system \
+  -n openeverest-system \
   --set image.repository=my-plugin \
   --set image.tag=dev \
   --set image.pullPolicy=Never
@@ -209,7 +228,7 @@ After installation, confirm the plugin is running:
 
 ```bash
 kubectl get plugins                              # should show my-plugin
-kubectl get pods -n everest-system -l app.kubernetes.io/name=my-plugin
+kubectl get pods -n openeverest-system -l app.kubernetes.io/name=my-plugin
 ```
 
 Then open the OpenEverest UI — you should see "My Plugin" in the sidebar.
@@ -227,7 +246,7 @@ When you customize the plugin, **don't set `runAsUser`, `runAsGroup` or `fsGroup
 ## Uninstall
 
 ```bash
-helm uninstall my-plugin -n everest-system
+helm uninstall my-plugin -n openeverest-system
 ```
 
 ## Configuration (`values.yaml`)
@@ -240,7 +259,9 @@ helm uninstall my-plugin -n everest-system
 | `service.port` | Service port | `8080` |
 | `plugin.displayName` | Display name in the UI | `My Plugin` |
 | `plugin.enabled` | Enable/disable the plugin | `true` |
-| `everestAPIURL` | OpenEverest API server URL (in-cluster) | `""` (auto-discovered) |
+| `plugin.delegatedPermissions` | What the backend may do with the delegated user token (`spec.access.delegated.permissions`) | `read instances` |
+| `openeverest.url` | OpenEverest API server URL (in-cluster), `OPENEVEREST_URL` | `""`: `http://openeverest-server.<namespace>.svc:8080` |
+| `openeverest.namespace` | Namespace OpenEverest runs in, `OPENEVEREST_NAMESPACE` | `""`: the release's namespace |
 
 ## Releasing
 

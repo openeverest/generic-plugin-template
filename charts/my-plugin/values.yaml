@@ -42,13 +42,21 @@ plugin:
   description: "A working OpenEverest generic plugin template — customize it to build your own plugin."
   vendor: "OpenEverest"
   enabled: true
-  # Host versions this plugin works with. The UI needs host v2.0.0-alpha.1+ (for
-  # the /v1/clusters/{cluster}/events stream); the host compares
-  # major.minor.patch only, so the range can't tell 2.0.0 pre-releases apart.
-  compatibleHostVersions: ">=2.0.0 <3.0.0"
+  # Host versions this plugin works with: 2.0.0-rc.1, the first release with
+  # this plugin contract (v1 Plugin, delegated token, --openeverest-* tokens),
+  # and later 2.x. The OpenEverest UI compares major.minor.patch only, but
+  # checkers that follow SemVer pre-release rules refuse 2.0.0-rc.1 for a
+  # range that starts at 2.0.0.
+  compatibleHostVersions: ">=2.0.0-rc.1 <3.0.0"
   # The shared React major the bundle is built against (host import map).
   compatibleUiContractVersions: "^18.0.0"
   bundlePath: "/main.js"
+  # What the backend may do with the delegated user token core forwards
+  # (Plugin spec.access.delegated.permissions): exact RBAC verb and resource
+  # pairs, granted only where the user's own policy allows them too.
+  delegatedPermissions:
+    - verb: read
+      resource: instances
   extensionPoints:
     - type: route
       path: /my-plugin
@@ -61,12 +69,20 @@ plugin:
       path: my-plugin
       label: My Plugin
 
-# Optional override for the Everest API URL. When left empty the backend
-# auto-discovers the everest Service via Kubernetes-injected env vars
-# (EVEREST_SERVICE_HOST / EVEREST_SERVICE_PORT), which are available for
-# free when the plugin runs in the same namespace as the everest Service.
-# Only set this for local dev or non-standard deployments.
-everestAPIURL: ""
+# Where OpenEverest core is (the extension contract's openeverest.* values,
+# mapped to OPENEVEREST_URL and OPENEVEREST_NAMESPACE). Plugin Hub sets both
+# when it installs the plugin. Left empty, the backend assumes OpenEverest runs
+# in this release's namespace, with its default Service. Install the plugin
+# into the namespace OpenEverest runs in (openeverest-system on fresh installs,
+# everest-system on installs migrated from v1), or set openeverest.namespace.
+#
+# Other keys may be added under openeverest later; the chart accepts them.
+openeverest:
+  # Base URL of OpenEverest's API server, scheme included. Empty:
+  # http://openeverest-server.<namespace>.svc:8080.
+  url: ""
+  # Namespace OpenEverest runs in. Empty: this release's namespace.
+  namespace: ""
 
 resources:
   limits:
