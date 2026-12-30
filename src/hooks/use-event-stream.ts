@@ -89,7 +89,7 @@ class StreamError extends Error {
 // /v1/auth/token. For SSO sessions the host keeps the OpenEverest token it
 // got for the ID token in localStorage.
 async function acquireToken(): Promise<string | null> {
-  const ssoToken = window.localStorage.getItem('everestToken');
+  const ssoToken = window.localStorage.getItem('openeverestToken');
   if (ssoToken) {
     return ssoToken;
   }
@@ -193,7 +193,7 @@ export function useEventStream() {
       const token = await acquireToken();
       if (!token) {
         setState('error');
-        setError('Could not obtain Everest auth token. Are you logged in?');
+        setError('Could not obtain an OpenEverest auth token. Are you logged in?');
         reconnectTimer = window.setTimeout(connect, 3000);
         return;
       }
