@@ -42,10 +42,12 @@ plugin:
   description: "A working OpenEverest generic plugin template — customize it to build your own plugin."
   vendor: "OpenEverest"
   enabled: true
-  # Host versions this plugin works with. The UI needs host v2.0.0-alpha.1+ (for
-  # the /v1/clusters/{cluster}/events stream); the host compares
-  # major.minor.patch only, so the range can't tell 2.0.0 pre-releases apart.
-  compatibleHostVersions: ">=2.0.0 <3.0.0"
+  # Host versions this plugin works with: 2.0.0-rc.1, the first release with
+  # this plugin contract (v1 Plugin, delegated token, --openeverest-* tokens),
+  # and later 2.x. The OpenEverest UI compares major.minor.patch only, but
+  # checkers that follow SemVer pre-release rules refuse 2.0.0-rc.1 for a
+  # range that starts at 2.0.0.
+  compatibleHostVersions: ">=2.0.0-rc.1 <3.0.0"
   # The shared React major the bundle is built against (host import map).
   compatibleUiContractVersions: "^18.0.0"
   bundlePath: "/main.js"
