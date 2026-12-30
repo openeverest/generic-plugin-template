@@ -5,7 +5,11 @@
 //  1. Serves GET /main.js        → returns the frontend bundle
 //  2. Serves GET /healthz        → returns 200 OK
 //  3. Handles your API routes    → under /api/...
-//  4. Reads X-Everest-User header → authenticated user JWT
+//  4. Reads the OpenEverest-Delegated-Token header → a token to call the
+//     OpenEverest API as the signed-in user
+//
+// core.go shows how to find OpenEverest (OPENEVEREST_URL,
+// OPENEVEREST_NAMESPACE) and read the delegated user token.
 package main
 
 import (
@@ -13,11 +17,9 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 )
 
@@ -33,23 +35,8 @@ var iconData []byte
 // Configuration
 // ---------------------------------------------------------------------------
 
-func everestAPIURL() string {
-	// Explicit override wins (useful for local dev or air-gapped setups).
-	if v := os.Getenv("EVEREST_API_URL"); v != "" {
-		return strings.TrimRight(v, "/")
-	}
-
-	// Kubernetes automatically injects <SVCNAME>_SERVICE_HOST / _SERVICE_PORT
-	// for every Service in the same namespace. Look for the "everest" service.
-	host := os.Getenv("EVEREST_SERVICE_HOST")
-	port := os.Getenv("EVEREST_SERVICE_PORT")
-	if host != "" && port != "" {
-		return fmt.Sprintf("http://%s:%s", host, port)
-	}
-
-	// Fallback to the conventional in-cluster DNS name.
-	return "http://everest.everest-system.svc.cluster.local:8080"
-}
+// core is where OpenEverest is, set once at startup (see core.go).
+var core coreLocation
 
 func listenPort() string {
 	if p := os.Getenv("PORT"); p != "" {
@@ -81,9 +68,12 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 
 // GET /api/hello — example endpoint.
 func handleHello(w http.ResponseWriter, r *http.Request) {
-	// The X-Everest-User header contains the JWT of the authenticated user.
-	// Use it when calling the OpenEverest API on behalf of the user.
-	_ = r.Header.Get("X-Everest-User")
+	// userToken is the delegated user token core's plugin proxy forwards.
+	// Call the OpenEverest API at core.URL with it, as a bearer token, to act
+	// for the signed-in user; the Plugin's spec.access.delegated.permissions
+	// bound what it may do. When a call fails to connect, add core.urlHint()
+	// to the error so it says what to set.
+	_ = userToken(r)
 
 	writeJSON(w, map[string]string{
 		"message": "Hello from my-plugin backend!",
@@ -148,6 +138,11 @@ func handleIcon(w http.ResponseWriter, _ *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
+	var err error
+	if core, err = locateCore(os.Getenv); err != nil {
+		log.Fatal(err)
+	}
+
 	mux := http.NewServeMux()
 
 	// Frontend bundle.
@@ -163,7 +158,7 @@ func main() {
 	mux.HandleFunc("GET /api/hello", handleHello)
 
 	port := listenPort()
-	log.Printf("my-plugin backend listening on :%s (everest API: %s)", port, everestAPIURL())
+	log.Printf("my-plugin backend listening on :%s (OpenEverest API: %s, namespace %s)", port, core.URL, core.Namespace)
 	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		log.Fatalf("server error: %v", err)
 	}

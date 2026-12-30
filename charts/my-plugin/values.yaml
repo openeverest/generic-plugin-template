@@ -49,6 +49,12 @@ plugin:
   # The shared React major the bundle is built against (host import map).
   compatibleUiContractVersions: "^18.0.0"
   bundlePath: "/main.js"
+  # What the backend may do with the delegated user token core forwards
+  # (Plugin spec.access.delegated.permissions): exact RBAC verb and resource
+  # pairs, granted only where the user's own policy allows them too.
+  delegatedPermissions:
+    - verb: read
+      resource: instances
   extensionPoints:
     - type: route
       path: /my-plugin
@@ -61,12 +67,20 @@ plugin:
       path: my-plugin
       label: My Plugin
 
-# Optional override for the Everest API URL. When left empty the backend
-# auto-discovers the everest Service via Kubernetes-injected env vars
-# (EVEREST_SERVICE_HOST / EVEREST_SERVICE_PORT), which are available for
-# free when the plugin runs in the same namespace as the everest Service.
-# Only set this for local dev or non-standard deployments.
-everestAPIURL: ""
+# Where OpenEverest core is (the extension contract's openeverest.* values,
+# mapped to OPENEVEREST_URL and OPENEVEREST_NAMESPACE). Plugin Hub sets both
+# when it installs the plugin. Left empty, the backend assumes OpenEverest runs
+# in this release's namespace, with its default Service. Install the plugin
+# into the namespace OpenEverest runs in (openeverest-system on fresh installs,
+# everest-system on installs migrated from v1), or set openeverest.namespace.
+#
+# Other keys may be added under openeverest later; the chart accepts them.
+openeverest:
+  # Base URL of OpenEverest's API server, scheme included. Empty:
+  # http://openeverest-server.<namespace>.svc:8080.
+  url: ""
+  # Namespace OpenEverest runs in. Empty: this release's namespace.
+  namespace: ""
 
 resources:
   limits:
