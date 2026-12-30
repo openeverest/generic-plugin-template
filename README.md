@@ -174,7 +174,7 @@ You can install this template plugin into any OpenEverest v2+ cluster to see it 
 
 ```bash
 helm install my-plugin oci://ghcr.io/openeverest/charts/my-plugin \
-  --version 0.1.0 \
+  --version 0.2.0 \
   -n openeverest-system
 ```
 
